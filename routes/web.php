@@ -29,6 +29,8 @@ Route::prefix('api')->middleware(['auth'])->group(function () {
     Route::get('/purchase-orders/{id}', [ErDiagramApiController::class, 'showPurchaseOrder']);
     Route::get('/purchase-orders/{id}/items', [ErDiagramApiController::class, 'purchaseOrderItems']);
     Route::get('/supplier-invoices', [ErDiagramApiController::class, 'supplierInvoices']);
+    Route::get('/delivery-receipts', [ErDiagramApiController::class, 'deliveryReceipts']);
+    Route::get('/invoice-matches', [ErDiagramApiController::class, 'invoiceMatches']);
     
     // Lookups
     Route::get('/currencies', [ErDiagramApiController::class, 'currencies']);
@@ -39,6 +41,9 @@ Route::prefix('api')->middleware(['auth'])->group(function () {
 
 Route::prefix('goods-receipt-invoice-matching')->middleware(['auth'])->group(function () {
     Route::get('/', [MatchingController::class, 'index'])->name('matching.index');
+    Route::get('/create', [MatchingController::class, 'create'])->name('matching.create');
+    Route::post('/', [MatchingController::class, 'store'])->name('matching.store');
+    Route::post('/{invoiceMatch}/actions', [MatchingController::class, 'action'])->name('matching.action');
 });
 
 Route::prefix('order-management')->middleware(['auth'])->group(function () {

@@ -15,4 +15,9 @@ class PurchaseOrderItem extends Model
     {
         return $this->belongsTo(PurchaseOrder::class);
     }
+
+    public function receiptItems()
+    {
+        return $this->hasMany(DeliveryReceiptItem::class);
+    }
 }

@@ -36,6 +36,16 @@ class ErDiagramController extends Controller
                 'model' => \App\Models\PurchaseOrder::class,
                 'description' => 'Purchase orders raised to vendor suppliers containing tracking status.',
             ],
+            'delivery_receipts' => [
+                'name' => 'Delivery Receipts',
+                'model' => \App\Models\DeliveryReceipt::class,
+                'description' => 'Goods receipt headers captured when stock arrives against a purchase order.',
+            ],
+            'delivery_receipt_items' => [
+                'name' => 'Delivery Receipt Items',
+                'model' => \App\Models\DeliveryReceiptItem::class,
+                'description' => 'Line-level received quantities connected back to purchase order items.',
+            ],
             'po_items' => [
                 'name' => 'PO Line Items',
                 'model' => \App\Models\POItem::class,
@@ -45,6 +55,11 @@ class ErDiagramController extends Controller
                 'name' => 'Supplier Invoices',
                 'model' => \App\Models\SupplierInvoice::class,
                 'description' => 'Ledger invoices received from suppliers to reconcile against POs.',
+            ],
+            'invoice_matches' => [
+                'name' => 'Invoice Matches',
+                'model' => \App\Models\InvoiceMatch::class,
+                'description' => 'Matching records that reconcile purchase orders, goods receipts, and supplier invoices.',
             ],
             'payment_terms' => [
                 'name' => 'Payment Terms',

@@ -139,6 +139,84 @@
     body {
         overflow-x: hidden !important;
     }
+
+    .extra-filters {
+        width: 100%;
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        background: #ffffff;
+    }
+
+    .extra-filters.is-open {
+        display: flex;
+    }
+
+    .extra-filters-left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+
+    .extra-filter-input,
+    .extra-filter-select {
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 0.76rem;
+        color: #1f2937;
+        background: #f8fafc;
+        min-width: 132px;
+    }
+
+    .summary-actions {
+        display: grid;
+        gap: 8px;
+    }
+
+    .btn-action {
+        width: 100%;
+        border: 1px solid transparent;
+        padding: 11px 12px;
+        border-radius: 8px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 0.2s ease;
+    }
+
+    .btn-action-primary {
+        background-color: var(--dark-green);
+        color: #ffffff;
+    }
+
+    .btn-action-primary:hover {
+        background-color: var(--dark-green-hover);
+    }
+
+    .btn-action-warn {
+        background-color: #f97316;
+        color: #ffffff;
+    }
+
+    .btn-action-warn:hover {
+        background-color: #ea580c;
+    }
+
+    .btn-action-outline {
+        background-color: #ffffff;
+        border-color: #cbd5e1;
+        color: #0f172a;
+    }
+
+    .btn-action-outline:hover {
+        background-color: #f8fafc;
+    }
 </style>
 @endpush
 
@@ -249,7 +327,11 @@
                     </div>
 
                     <div class="filter-right">
-                        <button class="action-btn-outline">
+                        <a href="{{ route('matching.create') }}" class="action-btn-outline" style="text-decoration:none;">
+                            <i data-lucide="plus-circle" style="width:14px;height:14px;"></i>
+                            <span>Record GRN</span>
+                        </a>
+                        <button id="more-filters-btn" class="action-btn-outline">
                             <i data-lucide="sliders-horizontal" style="width:14px;height:14px;"></i>
                             <span>More Filters</span>
                         </button>
@@ -259,6 +341,27 @@
                     </div>
                 </section>
 
+                @php
+                    $warehouses = collect($allRecords)->pluck('warehouse')->filter()->unique()->sort()->values();
+                @endphp
+
+                <section id="extra-filters" class="extra-filters">
+                    <div class="extra-filters-left">
+                        <input id="filter-date-from" class="extra-filter-input" type="date" aria-label="From date">
+                        <span style="font-size:0.74rem;color:#64748b;">to</span>
+                        <input id="filter-date-to" class="extra-filter-input" type="date" aria-label="To date">
+                        <select id="filter-warehouse" class="extra-filter-select" aria-label="Warehouse">
+                            <option value="All Warehouses">All Warehouses</option>
+                            @foreach($warehouses as $warehouse)
+                                <option value="{{ $warehouse }}">{{ $warehouse }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <button id="clear-extra-filters" class="action-btn-outline" type="button" style="padding:7px 10px;">
+                        <i data-lucide="x" style="width:13px;height:13px;"></i>
+                    </button>
+                </section>
+
                 <!-- Table Card -->
                 <section class="table-card">
                     <div class="table-header-row">
@@ -266,9 +369,9 @@
                             <h3>Matching Records</h3>
                             <p id="records-count">{{ count($records) }} records found</p>
                         </div>
-                        <button class="action-btn-outline" style="padding: 6px 12px; font-size: 0.75rem;">
+                        <button id="sort-btn" class="action-btn-outline" style="padding: 6px 12px; font-size: 0.75rem;">
                             <i data-lucide="arrow-up-down" style="width:12px;height:12px;"></i>
-                            <span>Sort</span>
+                            <span id="sort-label">Sort: Date</span>
                         </button>
                     </div>
                     
@@ -549,9 +652,7 @@
                     </div>
 
                     <div class="summary-footer">
-                        <button class="btn-approve" id="approve-btn" {{ $selectedRecord['status'] == 'Matched' ? '' : 'disabled' }}>
-                            Approve for Payment
-                        </button>
+                        <div id="summary-actions" class="summary-actions"></div>
                     </div>
                 @else
                     <div style="display:flex; justify-content:center; align-items:center; height:100%; color:var(--text-muted); font-size:0.85rem;">
@@ -566,12 +667,12 @@
 
 @section('scripts')
 <script>
-    // Embed the JSON dump of records for client-side interactions
     const allRecords = {!! json_encode($allRecords) !!};
     let currentFilteredRecords = [...allRecords];
     let selectedRecordKey = "{{ $selectedRecord ? ($selectedRecord['po_number'] . '-' . str_replace(' ', '', $selectedRecord['supplier'])) : '' }}";
-    
-    // Elements
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || "{{ csrf_token() }}";
+    const actionUrlTemplate = "{{ route('matching.action', ['invoiceMatch' => '__MATCH_ID__']) }}";
+
     const searchInput = document.getElementById('search-input');
     const supplierSelect = document.getElementById('supplier-select');
     const tabButtons = document.querySelectorAll('.tab-btn');
@@ -579,8 +680,15 @@
     const recordsCountEl = document.getElementById('records-count');
     const showingCountEl = document.getElementById('showing-count');
     const refreshBtn = document.getElementById('refresh-btn');
-    
-    // Summary Panel Elements
+    const sortBtn = document.getElementById('sort-btn');
+    const sortLabel = document.getElementById('sort-label');
+    const moreFiltersBtn = document.getElementById('more-filters-btn');
+    const extraFilters = document.getElementById('extra-filters');
+    const filterDateFrom = document.getElementById('filter-date-from');
+    const filterDateTo = document.getElementById('filter-date-to');
+    const filterWarehouse = document.getElementById('filter-warehouse');
+    const clearExtraFilters = document.getElementById('clear-extra-filters');
+
     const summaryPanel = document.getElementById('summary-panel');
     const summaryPoNum = document.getElementById('summary-po-num');
     const summaryStatusBadge = document.getElementById('summary-status-badge');
@@ -605,97 +713,209 @@
     const summaryReconAlert = document.getElementById('summary-recon-alert');
     const summaryReconAlertText = document.getElementById('summary-recon-alert-text');
     const summaryPaymentDue = document.getElementById('summary-payment-due');
-    const approveBtn = document.getElementById('approve-btn');
+    const summaryActions = document.getElementById('summary-actions');
     const closeSummaryBtn = document.getElementById('close-summary-btn');
 
-    // Filter configuration
     let activeStatus = "{{ $currentStatus }}";
-    
-    // Register event listeners
-    searchInput.addEventListener('input', applyFilters);
-    supplierSelect.addEventListener('change', applyFilters);
-    
-    tabButtons.forEach(btn => {
-        btn.addEventListener('click', () => {
-            tabButtons.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            activeStatus = btn.getAttribute('data-status');
-            applyFilters();
-        });
-    });
 
-    closeSummaryBtn.addEventListener('click', () => {
-        summaryPanel.style.display = 'none';
-    });
+    const sortModes = [
+        {
+            key: 'po_date_desc',
+            label: 'Sort: Date ↓',
+            compare: (a, b) => (parseDisplayDate(b.po_date)?.getTime() || 0) - (parseDisplayDate(a.po_date)?.getTime() || 0),
+        },
+        {
+            key: 'po_date_asc',
+            label: 'Sort: Date ↑',
+            compare: (a, b) => (parseDisplayDate(a.po_date)?.getTime() || 0) - (parseDisplayDate(b.po_date)?.getTime() || 0),
+        },
+        {
+            key: 'supplier_asc',
+            label: 'Sort: Supplier A-Z',
+            compare: (a, b) => String(a.supplier).localeCompare(String(b.supplier)),
+        },
+        {
+            key: 'variance_desc',
+            label: 'Sort: Variance ↓',
+            compare: (a, b) => Math.abs(b.variance || 0) - Math.abs(a.variance || 0),
+        },
+    ];
+    let activeSortIndex = 0;
 
-    refreshBtn.addEventListener('click', () => {
-        searchInput.value = '';
-        supplierSelect.value = 'All Suppliers';
-        activeStatus = 'All';
-        tabButtons.forEach(b => {
-            if (b.getAttribute('data-status') === 'All') b.classList.add('active');
-            else b.classList.remove('active');
-        });
-        applyFilters();
-    });
+    function getRowKey(record) {
+        return record.po_number + '-' + record.supplier.replace(/\s+/g, '');
+    }
 
-    // Delegate row click
-    recordsTbody.addEventListener('click', (e) => {
-        const row = e.target.closest('tr');
-        if (!row || !row.getAttribute('data-key')) return;
-        
-        // Remove selection from previous rows
-        document.querySelectorAll('#records-tbody tr').forEach(r => r.classList.remove('selected'));
-        row.classList.add('selected');
-        
-        const key = row.getAttribute('data-key');
-        selectedRecordKey = key;
-        
-        // Find record data
-        const record = allRecords.find(r => (r.po_number + '-' + r.supplier.replace(/\s+/g, '')) === key);
-        if (record) {
-            updateSummaryPanel(record);
+    function normalizeStatus(status) {
+        return String(status || '').trim().toLowerCase();
+    }
+
+    function parseDisplayDate(value) {
+        if (!value) {
+            return null;
         }
-    });
+
+        const parsed = new Date(value);
+        if (!Number.isNaN(parsed.getTime())) {
+            return parsed;
+        }
+
+        return null;
+    }
+
+    function renderStatusBadge(status) {
+        if (status === 'Matched') {
+            return `<span class="status-badge badge-matched"><i data-lucide="check-circle-2"></i><span>Matched</span></span>`;
+        }
+        if (status === 'Partial Match') {
+            return `<span class="status-badge badge-partial"><i data-lucide="alert-circle"></i><span>Partial Match</span></span>`;
+        }
+        if (status === 'Mismatch') {
+            return `<span class="status-badge badge-mismatch"><i data-lucide="x-circle"></i><span>Mismatch</span></span>`;
+        }
+        return `<span class="status-badge badge-pending"><i data-lucide="clock"></i><span>${status}</span></span>`;
+    }
+
+    function submitMatchAction(record, actionName) {
+        if (!record || !record.match_id) {
+            alert('This row is demo data only. Create a real GRN record to use actions.');
+            return;
+        }
+
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = actionUrlTemplate.replace('__MATCH_ID__', String(record.match_id));
+
+        const tokenField = document.createElement('input');
+        tokenField.type = 'hidden';
+        tokenField.name = '_token';
+        tokenField.value = csrfToken;
+        form.appendChild(tokenField);
+
+        const actionField = document.createElement('input');
+        actionField.type = 'hidden';
+        actionField.name = 'action';
+        actionField.value = actionName;
+        form.appendChild(actionField);
+
+        document.body.appendChild(form);
+        form.submit();
+    }
+
+    function renderSummaryActions(record) {
+        if (!summaryActions) {
+            return;
+        }
+
+        const status = normalizeStatus(record.status);
+        const buttons = [];
+
+        if (status === 'matched') {
+            buttons.push({
+                label: 'Approve for Payment',
+                action: 'approve_payment',
+                className: 'btn-action btn-action-primary',
+            });
+        } else if (status === 'partial match' || status === 'mismatch') {
+            buttons.push({
+                label: 'Raise Dispute',
+                action: 'raise_dispute',
+                className: 'btn-action btn-action-warn',
+            });
+            buttons.push({
+                label: 'Request Credit Note',
+                action: 'request_credit_note',
+                className: 'btn-action btn-action-outline',
+            });
+        } else {
+            buttons.push({
+                label: 'Send Reminder',
+                action: 'send_reminder',
+                className: 'btn-action btn-action-outline',
+            });
+        }
+
+        summaryActions.innerHTML = buttons
+            .map((btn) => `<button type="button" class="${btn.className}" data-action="${btn.action}">${btn.label}</button>`)
+            .join('');
+
+        summaryActions.querySelectorAll('button[data-action]').forEach((button) => {
+            button.addEventListener('click', () => submitMatchAction(record, button.dataset.action));
+        });
+    }
+
+    function setSortLabel() {
+        if (sortLabel) {
+            sortLabel.textContent = sortModes[activeSortIndex].label;
+        }
+    }
+
+    function applySort(records) {
+        const sorted = [...records];
+        sorted.sort(sortModes[activeSortIndex].compare);
+        return sorted;
+    }
 
     function applyFilters() {
-        const searchVal = searchInput.value.toLowerCase().trim();
-        const supplierVal = supplierSelect.value;
-        
-        // Filter the array
-        currentFilteredRecords = allRecords.filter(item => {
-            // Status Check
-            if (activeStatus !== 'All' && item.status.toLowerCase() !== activeStatus.toLowerCase()) {
+        const searchVal = (searchInput?.value || '').toLowerCase().trim();
+        const supplierVal = supplierSelect?.value || 'All Suppliers';
+        const warehouseVal = filterWarehouse?.value || 'All Warehouses';
+        const fromDate = filterDateFrom?.value ? new Date(filterDateFrom.value + 'T00:00:00') : null;
+        const toDate = filterDateTo?.value ? new Date(filterDateTo.value + 'T23:59:59') : null;
+
+        currentFilteredRecords = allRecords.filter((item) => {
+            if (activeStatus !== 'All' && normalizeStatus(item.status) !== normalizeStatus(activeStatus)) {
                 return false;
             }
-            
-            // Supplier Check
+
             if (supplierVal !== 'All Suppliers' && item.supplier !== supplierVal) {
                 return false;
             }
-            
-            // Search Check
-            if (searchVal) {
-                const matchSearch = 
-                    item.po_number.toLowerCase().includes(searchVal) ||
-                    item.supplier.toLowerCase().includes(searchVal) ||
-                    item.commodity.toLowerCase().includes(searchVal) ||
-                    (item.grn_number && item.grn_number.toLowerCase().includes(searchVal)) ||
-                    (item.invoice_number && item.invoice_number.toLowerCase().includes(searchVal));
-                
-                if (!matchSearch) return false;
+
+            if (warehouseVal !== 'All Warehouses' && (item.warehouse || '') !== warehouseVal) {
+                return false;
             }
-            
+
+            if (fromDate || toDate) {
+                const rowDate = parseDisplayDate(item.po_date);
+                if (!rowDate) {
+                    return false;
+                }
+                if (fromDate && rowDate < fromDate) {
+                    return false;
+                }
+                if (toDate && rowDate > toDate) {
+                    return false;
+                }
+            }
+
+            if (searchVal) {
+                const matchSearch =
+                    (item.po_number || '').toLowerCase().includes(searchVal) ||
+                    (item.supplier || '').toLowerCase().includes(searchVal) ||
+                    (item.commodity || '').toLowerCase().includes(searchVal) ||
+                    (item.grn_number || '').toLowerCase().includes(searchVal) ||
+                    (item.invoice_number || '').toLowerCase().includes(searchVal);
+
+                if (!matchSearch) {
+                    return false;
+                }
+            }
+
             return true;
         });
 
-        // Re-render Table
+        currentFilteredRecords = applySort(currentFilteredRecords);
         renderTable();
     }
 
     function renderTable() {
+        if (!recordsTbody) {
+            return;
+        }
+
         recordsTbody.innerHTML = '';
-        
+
         if (currentFilteredRecords.length === 0) {
             recordsTbody.innerHTML = `
                 <tr>
@@ -704,237 +924,285 @@
                     </td>
                 </tr>
             `;
-            recordsCountEl.textContent = '0 records found';
-            showingCountEl.textContent = '0';
+            if (recordsCountEl) recordsCountEl.textContent = '0 records found';
+            if (showingCountEl) showingCountEl.textContent = '0';
             return;
         }
 
-        recordsCountEl.textContent = `${currentFilteredRecords.length} records found`;
-        showingCountEl.textContent = currentFilteredRecords.length;
+        if (recordsCountEl) recordsCountEl.textContent = `${currentFilteredRecords.length} records found`;
+        if (showingCountEl) showingCountEl.textContent = String(currentFilteredRecords.length);
 
         let hasSelected = false;
-        
-        currentFilteredRecords.forEach(record => {
-            const key = record.po_number + '-' + record.supplier.replace(/\s+/g, '');
+
+        currentFilteredRecords.forEach((record) => {
+            const key = getRowKey(record);
             const isSelected = selectedRecordKey === key;
-            if (isSelected) hasSelected = true;
+            if (isSelected) {
+                hasSelected = true;
+            }
 
             const tr = document.createElement('tr');
             tr.className = isSelected ? 'selected' : '';
             tr.setAttribute('data-key', key);
 
-            // Format numbers
-            const poAmtFormatted = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(record.po_amount).replace('$', '$');
-            const invAmtFormatted = record.invoice_amount > 0 
+            const poAmtFormatted = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(record.po_amount || 0);
+            const invAmtFormatted = (record.invoice_amount || 0) > 0
                 ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(record.invoice_amount)
                 : '<span style="color:#9ca3af;font-style:italic;">—</span>';
-            
-            // Variance formatting
-            let varianceHtml = '<span style="color:#9ca3af;">—</span>';
-            if (record.variance > 0) {
-                varianceHtml = `<span class="variance-mismatch">+${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(record.variance)}</span>`;
-            } else if (record.variance < 0) {
-                varianceHtml = `<span class="variance-partial">-${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Math.abs(record.variance))}</span>`;
-            }
 
-            // Status badges
-            let statusBadgeHtml = '';
-            if (record.status === 'Matched') {
-                statusBadgeHtml = `
-                    <span class="status-badge badge-matched">
-                        <i data-lucide="check-circle-2"></i>
-                        <span>Matched</span>
-                    </span>`;
-            } else if (record.status === 'Partial Match') {
-                statusBadgeHtml = `
-                    <span class="status-badge badge-partial">
-                        <i data-lucide="alert-circle"></i>
-                        <span>Partial Match</span>
-                    </span>`;
-            } else if (record.status === 'Mismatch') {
-                statusBadgeHtml = `
-                    <span class="status-badge badge-mismatch">
-                        <i data-lucide="x-circle"></i>
-                        <span>Mismatch</span>
-                    </span>`;
-            } else {
-                statusBadgeHtml = `
-                    <span class="status-badge badge-pending">
-                        <i data-lucide="clock"></i>
-                        <span>${record.status}</span>
-                    </span>`;
+            let varianceHtml = '<span style="color:#9ca3af;">—</span>';
+            if ((record.variance || 0) > 0) {
+                varianceHtml = `<span class="variance-mismatch">+${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(record.variance)}</span>`;
+            } else if ((record.variance || 0) < 0) {
+                varianceHtml = `<span class="variance-partial">-${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Math.abs(record.variance))}</span>`;
             }
 
             tr.innerHTML = `
                 <td class="col-po">
                     ${record.po_number}
-                    <span class="sub-info">${record.po_date}</span>
+                    <span class="sub-info">${record.po_date || ''}</span>
                 </td>
                 <td class="col-supplier">
                     ${record.supplier}
-                    <span class="sub-info">${record.commodity}</span>
+                    <span class="sub-info">${record.commodity || ''}</span>
                 </td>
                 <td>
-                    ${record.grn_number ? `${record.grn_number}<span class="sub-info">${record.grn_date}</span>` : '<span style="color:#9ca3af;font-style:italic;">—</span>'}
+                    ${record.grn_number ? `${record.grn_number}<span class="sub-info">${record.grn_date || ''}</span>` : '<span style="color:#9ca3af;font-style:italic;">—</span>'}
                 </td>
                 <td>
-                    ${record.invoice_number ? `${record.invoice_number}<span class="sub-info">${record.invoice_date}</span>` : '<span style="color:#9ca3af;font-style:italic;">—</span>'}
+                    ${record.invoice_number ? `${record.invoice_number}<span class="sub-info">${record.invoice_date || ''}</span>` : '<span style="color:#9ca3af;font-style:italic;">—</span>'}
                 </td>
                 <td class="col-amount">${poAmtFormatted}</td>
                 <td class="col-amount">${invAmtFormatted}</td>
                 <td class="col-variance">${varianceHtml}</td>
-                <td>${statusBadgeHtml}</td>
-                <td class="col-action">
-                    <i data-lucide="eye" style="width:16px;height:16px;"></i>
-                </td>
+                <td>${renderStatusBadge(record.status)}</td>
+                <td class="col-action"><i data-lucide="eye" style="width:16px;height:16px;"></i></td>
             `;
+
             recordsTbody.appendChild(tr);
         });
 
-        // Re-initialize icons in the table
         lucide.createIcons();
 
-        // If current selected record is no longer visible, select the first visible row
         if (!hasSelected && currentFilteredRecords.length > 0) {
             const firstRecord = currentFilteredRecords[0];
-            selectedRecordKey = firstRecord.po_number + '-' + firstRecord.supplier.replace(/\s+/g, '');
-            const firstRow = recordsTbody.querySelector('tr');
-            if (firstRow) firstRow.classList.add('selected');
+            selectedRecordKey = getRowKey(firstRecord);
+            const firstRow = recordsTbody.querySelector('tr[data-key]');
+            if (firstRow) {
+                firstRow.classList.add('selected');
+            }
             updateSummaryPanel(firstRecord);
         } else if (currentFilteredRecords.length > 0) {
-            // Find active record object
-            const record = allRecords.find(r => (r.po_number + '-' + r.supplier.replace(/\s+/g, '')) === selectedRecordKey);
-            if (record) updateSummaryPanel(record);
+            const selected = currentFilteredRecords.find((record) => getRowKey(record) === selectedRecordKey) || currentFilteredRecords[0];
+            updateSummaryPanel(selected);
         }
     }
 
     function updateSummaryPanel(record) {
+        if (!summaryPanel || !summaryPoNum) {
+            return;
+        }
+
         summaryPanel.style.display = 'flex';
-        summaryPoNum.textContent = record.po_number;
-        
-        // Status Badge
-        let statusBadgeHtml = '';
-        if (record.status === 'Matched') {
-            statusBadgeHtml = `
-                <span class="status-badge badge-matched">
-                    <i data-lucide="check-circle-2"></i>
-                    <span>Matched</span>
-                </span>`;
-        } else if (record.status === 'Partial Match') {
-            statusBadgeHtml = `
-                <span class="status-badge badge-partial">
-                    <i data-lucide="alert-circle"></i>
-                    <span>Partial Match</span>
-                </span>`;
-        } else if (record.status === 'Mismatch') {
-            statusBadgeHtml = `
-                <span class="status-badge badge-mismatch">
-                    <i data-lucide="x-circle"></i>
-                    <span>Mismatch</span>
-                </span>`;
-        } else {
-            statusBadgeHtml = `
-                <span class="status-badge badge-pending">
-                    <i data-lucide="clock"></i>
-                    <span>${record.status}</span>
-                </span>`;
+        summaryPoNum.textContent = record.po_number || '';
+
+        if (summaryStatusBadge) {
+            summaryStatusBadge.innerHTML = renderStatusBadge(record.status);
         }
-        summaryStatusBadge.innerHTML = statusBadgeHtml;
-        
-        // Supplier Details
-        summarySupplierInitials.textContent = record.supplier_initials;
-        summarySupplierName.textContent = record.supplier;
-        summarySupplierCommodity.textContent = record.commodity;
-        summaryPaymentTerms.textContent = record.payment_terms;
-        summaryWarehouse.textContent = record.warehouse;
-        
-        // Document timeline
-        summaryDocPoId.textContent = record.po_number;
-        summaryDocPoDate.textContent = record.po_date;
-        
-        if (record.grn_number) {
-            summaryDocGrnContainer.style.opacity = '1';
-            summaryDocGrnId.textContent = record.grn_number;
-            summaryDocGrnDate.textContent = record.grn_date;
-            summaryDocGrnDate.className = 'doc-date date-grn';
-        } else {
-            summaryDocGrnContainer.style.opacity = '0.6';
-            summaryDocGrnId.textContent = 'Not Received';
-            summaryDocGrnDate.textContent = 'Pending';
-            summaryDocGrnDate.className = 'doc-date date-missing';
+
+        if (summarySupplierInitials) summarySupplierInitials.textContent = record.supplier_initials || '??';
+        if (summarySupplierName) summarySupplierName.textContent = record.supplier || '';
+        if (summarySupplierCommodity) summarySupplierCommodity.textContent = record.commodity || '';
+        if (summaryPaymentTerms) summaryPaymentTerms.textContent = record.payment_terms || 'N/A';
+        if (summaryWarehouse) summaryWarehouse.textContent = record.warehouse || 'N/A';
+
+        if (summaryDocPoId) summaryDocPoId.textContent = record.po_number || '';
+        if (summaryDocPoDate) summaryDocPoDate.textContent = record.po_date || '';
+
+        if (summaryDocGrnContainer && summaryDocGrnId && summaryDocGrnDate) {
+            if (record.grn_number) {
+                summaryDocGrnContainer.style.opacity = '1';
+                summaryDocGrnId.textContent = record.grn_number;
+                summaryDocGrnDate.textContent = record.grn_date || '';
+                summaryDocGrnDate.className = 'doc-date date-grn';
+            } else {
+                summaryDocGrnContainer.style.opacity = '0.6';
+                summaryDocGrnId.textContent = 'Not Received';
+                summaryDocGrnDate.textContent = 'Pending';
+                summaryDocGrnDate.className = 'doc-date date-missing';
+            }
         }
-        
-        if (record.invoice_number) {
-            summaryDocInvoiceContainer.style.opacity = '1';
-            summaryDocInvoiceId.textContent = record.invoice_number;
-            summaryDocInvoiceDate.textContent = record.invoice_date;
-            summaryDocInvoiceDate.className = 'doc-date date-inv';
-        } else {
-            summaryDocInvoiceContainer.style.opacity = '0.6';
-            summaryDocInvoiceId.textContent = 'Not Invoiced';
-            summaryDocInvoiceDate.textContent = 'Pending';
-            summaryDocInvoiceDate.className = 'doc-date date-missing';
+
+        if (summaryDocInvoiceContainer && summaryDocInvoiceId && summaryDocInvoiceDate) {
+            if (record.invoice_number) {
+                summaryDocInvoiceContainer.style.opacity = '1';
+                summaryDocInvoiceId.textContent = record.invoice_number;
+                summaryDocInvoiceDate.textContent = record.invoice_date || '';
+                summaryDocInvoiceDate.className = 'doc-date date-inv';
+            } else {
+                summaryDocInvoiceContainer.style.opacity = '0.6';
+                summaryDocInvoiceId.textContent = 'Not Invoiced';
+                summaryDocInvoiceDate.textContent = 'Pending';
+                summaryDocInvoiceDate.className = 'doc-date date-missing';
+            }
         }
-        
-        // Amount Reconciliation
+
         const formatter = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-        summaryReconPoVal.textContent = formatter.format(record.po_amount);
-        
-        if (record.grn_number) {
-            const grnVal = record.po_amount + (record.variance < 0 ? record.variance : 0);
-            summaryReconGrnVal.textContent = formatter.format(grnVal);
-            summaryReconGrnProgress.style.width = record.variance < 0 ? '90%' : '100%';
-        } else {
-            summaryReconGrnVal.textContent = '$0.00';
-            summaryReconGrnProgress.style.width = '0%';
+        if (summaryReconPoVal) summaryReconPoVal.textContent = formatter.format(record.po_amount || 0);
+
+        if (summaryReconGrnVal && summaryReconGrnProgress) {
+            if (record.grn_number) {
+                const grnVal = (record.po_amount || 0) + ((record.variance || 0) < 0 ? (record.variance || 0) : 0);
+                summaryReconGrnVal.textContent = formatter.format(grnVal);
+                summaryReconGrnProgress.style.width = (record.variance || 0) < 0 ? '90%' : '100%';
+            } else {
+                summaryReconGrnVal.textContent = '$0.00';
+                summaryReconGrnProgress.style.width = '0%';
+            }
         }
-        
-        summaryReconInvVal.textContent = formatter.format(record.invoice_amount);
-        if (record.invoice_amount > 0) {
-            summaryReconInvProgress.style.width = record.variance > 0 ? '100%' : (record.variance < 0 ? '90%' : '100%');
-        } else {
-            summaryReconInvProgress.style.width = '0%';
+
+        if (summaryReconInvVal && summaryReconInvProgress) {
+            summaryReconInvVal.textContent = formatter.format(record.invoice_amount || 0);
+            if ((record.invoice_amount || 0) > 0) {
+                summaryReconInvProgress.style.width = (record.variance || 0) < 0 ? '90%' : '100%';
+            } else {
+                summaryReconInvProgress.style.width = '0%';
+            }
         }
-        
-        // Alert box
-        summaryReconAlert.className = 'recon-alert';
-        let alertIcon = 'check';
-        if (record.variance > 0) {
-            summaryReconAlert.classList.add('alert-variance');
-            summaryReconAlertText.textContent = `Variance of +${formatter.format(record.variance)} detected`;
-            alertIcon = 'alert-triangle';
-        } else if (record.variance < 0) {
-            summaryReconAlert.classList.add('alert-variance');
-            summaryReconAlertText.textContent = `Variance of -${formatter.format(Math.abs(record.variance))} detected`;
-            alertIcon = 'alert-triangle';
-        } else {
-            summaryReconAlert.classList.add('alert-reconciled');
-            summaryReconAlertText.textContent = 'Amounts fully reconciled';
+
+        if (summaryReconAlert && summaryReconAlertText) {
+            summaryReconAlert.className = 'recon-alert';
+            let alertIcon = 'check';
+            if ((record.variance || 0) > 0) {
+                summaryReconAlert.classList.add('alert-variance');
+                summaryReconAlertText.textContent = `Variance of +${formatter.format(record.variance)} detected`;
+                alertIcon = 'alert-triangle';
+            } else if ((record.variance || 0) < 0) {
+                summaryReconAlert.classList.add('alert-variance');
+                summaryReconAlertText.textContent = `Variance of -${formatter.format(Math.abs(record.variance))} detected`;
+                alertIcon = 'alert-triangle';
+            } else {
+                summaryReconAlert.classList.add('alert-reconciled');
+                summaryReconAlertText.textContent = 'Amounts fully reconciled';
+            }
+            const icon = summaryReconAlert.querySelector('i');
+            if (icon) {
+                icon.setAttribute('data-lucide', alertIcon);
+            }
         }
-        summaryReconAlert.querySelector('i').setAttribute('data-lucide', alertIcon);
-        
-        // Payment Due
-        if (record.invoice_date) {
-            const invDate = new Date(record.invoice_date);
-            invDate.setDate(invDate.getDate() + 30);
-            const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-            summaryPaymentDue.textContent = `${invDate.getDate()} ${monthNames[invDate.getMonth()]} ${invDate.getFullYear()}`;
-        } else {
-            summaryPaymentDue.textContent = 'Pending Documents';
+
+        if (summaryPaymentDue) {
+            if (record.invoice_date) {
+                const invDate = parseDisplayDate(record.invoice_date);
+                if (invDate) {
+                    invDate.setDate(invDate.getDate() + 30);
+                    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+                    summaryPaymentDue.textContent = `${invDate.getDate()} ${monthNames[invDate.getMonth()]} ${invDate.getFullYear()}`;
+                } else {
+                    summaryPaymentDue.textContent = 'Pending Documents';
+                }
+            } else {
+                summaryPaymentDue.textContent = 'Pending Documents';
+            }
         }
-        
-        // Approve Button
-        if (record.status === 'Matched') {
-            approveBtn.removeAttribute('disabled');
-        } else {
-            approveBtn.setAttribute('disabled', 'disabled');
-        }
-        
-        // Re-render icons
+
+        renderSummaryActions(record);
         lucide.createIcons();
     }
 
-    // Initialize all icons on page load
+    if (searchInput) searchInput.addEventListener('input', applyFilters);
+    if (supplierSelect) supplierSelect.addEventListener('change', applyFilters);
+    if (filterDateFrom) filterDateFrom.addEventListener('change', applyFilters);
+    if (filterDateTo) filterDateTo.addEventListener('change', applyFilters);
+    if (filterWarehouse) filterWarehouse.addEventListener('change', applyFilters);
+
+    tabButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+            tabButtons.forEach((tab) => tab.classList.remove('active'));
+            btn.classList.add('active');
+            activeStatus = btn.getAttribute('data-status') || 'All';
+            applyFilters();
+        });
+    });
+
+    if (closeSummaryBtn) {
+        closeSummaryBtn.addEventListener('click', () => {
+            if (summaryPanel) {
+                summaryPanel.style.display = 'none';
+            }
+        });
+    }
+
+    if (refreshBtn) {
+        refreshBtn.addEventListener('click', () => {
+            if (searchInput) searchInput.value = '';
+            if (supplierSelect) supplierSelect.value = 'All Suppliers';
+            if (filterDateFrom) filterDateFrom.value = '';
+            if (filterDateTo) filterDateTo.value = '';
+            if (filterWarehouse) filterWarehouse.value = 'All Warehouses';
+            if (extraFilters) extraFilters.classList.remove('is-open');
+
+            activeSortIndex = 0;
+            setSortLabel();
+
+            activeStatus = 'All';
+            tabButtons.forEach((btn) => {
+                if (btn.getAttribute('data-status') === 'All') {
+                    btn.classList.add('active');
+                } else {
+                    btn.classList.remove('active');
+                }
+            });
+
+            applyFilters();
+        });
+    }
+
+    if (sortBtn) {
+        sortBtn.addEventListener('click', () => {
+            activeSortIndex = (activeSortIndex + 1) % sortModes.length;
+            setSortLabel();
+            applyFilters();
+        });
+    }
+
+    if (moreFiltersBtn && extraFilters) {
+        moreFiltersBtn.addEventListener('click', () => {
+            extraFilters.classList.toggle('is-open');
+            lucide.createIcons();
+        });
+    }
+
+    if (clearExtraFilters) {
+        clearExtraFilters.addEventListener('click', () => {
+            if (filterDateFrom) filterDateFrom.value = '';
+            if (filterDateTo) filterDateTo.value = '';
+            if (filterWarehouse) filterWarehouse.value = 'All Warehouses';
+            applyFilters();
+        });
+    }
+
+    if (recordsTbody) {
+        recordsTbody.addEventListener('click', (event) => {
+            const row = event.target.closest('tr[data-key]');
+            if (!row) {
+                return;
+            }
+
+            document.querySelectorAll('#records-tbody tr').forEach((tr) => tr.classList.remove('selected'));
+            row.classList.add('selected');
+
+            selectedRecordKey = row.getAttribute('data-key') || '';
+            const record = currentFilteredRecords.find((item) => getRowKey(item) === selectedRecordKey)
+                || allRecords.find((item) => getRowKey(item) === selectedRecordKey);
+            if (record) {
+                updateSummaryPanel(record);
+            }
+        });
+    }
+
+    setSortLabel();
+    applyFilters();
     lucide.createIcons();
 </script>
 @endsection

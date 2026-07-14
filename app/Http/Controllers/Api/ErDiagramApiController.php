@@ -7,6 +7,8 @@ use App\Models\Supplier;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\SupplierInvoice;
+use App\Models\DeliveryReceipt;
+use App\Models\InvoiceMatch;
 use App\Models\Currency;
 use App\Models\PaymentTerm;
 use App\Models\UnitOfMeasure;
@@ -73,6 +75,18 @@ class ErDiagramApiController extends Controller
     {
         $invoices = SupplierInvoice::with(['supplier', 'purchaseOrder'])->get();
         return response()->json($invoices);
+    }
+
+    public function deliveryReceipts()
+    {
+        $receipts = DeliveryReceipt::with(['purchaseOrder', 'receiptItems'])->get();
+        return response()->json($receipts);
+    }
+
+    public function invoiceMatches()
+    {
+        $matches = InvoiceMatch::with(['supplier', 'purchaseOrder', 'deliveryReceipt', 'invoice', 'supplierInvoice'])->get();
+        return response()->json($matches);
     }
 
     public function currencies()

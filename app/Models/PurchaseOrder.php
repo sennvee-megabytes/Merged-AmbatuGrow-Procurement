@@ -60,5 +60,15 @@ class PurchaseOrder extends Model
     {
         return $this->hasMany(SupplierInvoice::class, 'po_id');
     }
+
+    public function deliveryReceipts()
+    {
+        return $this->hasMany(DeliveryReceipt::class);
+    }
+
+    public function invoiceMatches()
+    {
+        return $this->hasMany(InvoiceMatch::class);
+    }
 }
 

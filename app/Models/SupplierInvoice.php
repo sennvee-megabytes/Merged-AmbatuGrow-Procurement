@@ -27,4 +27,9 @@ class SupplierInvoice extends Model
     {
         return $this->belongsTo(PurchaseOrder::class, 'po_id');
     }
+
+    public function invoiceMatches()
+    {
+        return $this->hasMany(InvoiceMatch::class);
+    }
 }

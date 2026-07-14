@@ -25,4 +25,9 @@ class Invoice extends Model
     {
         return $this->belongsTo(PurchaseOrder::class);
     }
+
+    public function invoiceMatches()
+    {
+        return $this->hasMany(InvoiceMatch::class);
+    }
 }
